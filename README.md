@@ -15,7 +15,7 @@ editing, totals and sharing. It is not a website builder and not an online shop.
 
 ## Live demo
 
-- Web app: _deployment URL goes here_ (seeded with three demo quotes)
+- Web app: https://volopay-quotedesk.vercel.app (seeded with three demo quotes)
 - Remote MCP endpoint: `<deployment-url>/api/mcp`
 
 ## Try it with Claude (30 seconds)
@@ -43,7 +43,7 @@ it, tweak anything, send it to the client.
     "quotedesk": {
       "command": "node",
       "args": ["/absolute/path/to/volopay-quotedesk/mcp-server/index.js"],
-      "env": { "QUOTEDESK_API_URL": "https://your-deployment.vercel.app" }
+      "env": { "QUOTEDESK_API_URL": "https://volopay-quotedesk.vercel.app" }
     }
   }
 }
@@ -92,7 +92,7 @@ GET    /api/health                 { ok: true, aiInsideApp: false }
 Example:
 
 ```bash
-curl -X POST https://your-deployment.vercel.app/api/quotes \
+curl -X POST https://volopay-quotedesk.vercel.app/api/quotes \
   -H 'Content-Type: application/json' \
   -d '{"title":"Website redesign","clientName":"Aarav Mehta","clientCompany":"Mehta Interiors",
        "currency":"INR","taxRate":18,
