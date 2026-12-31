@@ -1,0 +1,12 @@
+{
+  "name": "quotedesk",
+  "version": "1.0.0",
+  "description": "QuoteDesk - client quotes Claude writes via MCP, you edit and share. No AI inside the app.",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "mcp": "node mcp-server/index.js",
+    "test": "node --test test/quotedesk.test.js"
+  }
+}

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuoteDesk — quotes Claude writes, you own</title>
+<meta name="description" content="Ask Claude to draft a client quote via MCP. QuoteDesk stores it, you edit prices and terms, and share a clean client link. No AI inside the app.">
+<link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230b3d2e'/><text x='50' y='68' font-size='58' text-anchor='middle' fill='%23c6f36b' font-family='Georgia'>Q</text></svg>">
+</head>
+<body>
+<header class="topbar no-print">
+  <a class="brand" href="/"><span class="brand-mark">Q</span> QuoteDesk</a>
+  <p class="tagline">Claude writes the quote. You own it. Client gets a clean link.</p>
+  <nav>
+    <button id="btn-connect" class="btn btn-ghost" type="button">Connect Claude</button>
+    <button id="btn-new" class="btn btn-primary" type="button">+ New quote</button>
+  </nav>
+</header>
+
+<main id="app" class="layout">
+  <aside class="sidebar no-print" aria-label="Your quotes">
+    <div class="side-head">
+      <h2>Quotes</h2>
+      <select id="filter-status" aria-label="Filter by status">
+        <option value="">All statuses</option>
+        <option value="draft">Draft</option>
+        <option value="sent">Sent</option>
+        <option value="accepted">Accepted</option>
+        <option value="declined">Declined</option>
+      </select>
+    </div>
+    <div id="stats" class="stats"></div>
+    <ul id="quote-list" class="quote-list"></ul>
+    <div class="how">
+      <h3>How it works</h3>
+      <ol>
+        <li>In Claude: “Create a quote for Mehta Interiors — website redesign, ₹1.2 lakh, 50% advance.”</li>
+        <li>Claude calls <code>create_quote</code> over MCP and returns a shareable link.</li>
+        <li>You tweak items, prices and terms here. Send the link to your client.</li>
+      </ol>
+      <p class="no-ai">No AI runs inside this app and no API key is needed. The intelligence is Claude; QuoteDesk is the system of record.</p>
+    </div>
+  </aside>
+
+  <section class="panel" aria-label="Quote detail">
+    <div id="empty" class="empty" hidden>
+      <h2>No quote selected</h2>
+      <p>Pick a quote on the left, create one, or ask Claude to create one via MCP.</p>
+    </div>
+
+    <div id="detail" hidden>
+      <div class="detail-head no-print">
+        <div class="tabs" role="tablist">
+          <button id="tab-edit" class="tab active" type="button">Edit</button>
+          <button id="tab-client" class="tab" type="button">Client view</button>
+        </div>
+        <div class="actions">
+          <label class="status-label">Status
+            <select id="f-status">
+              <option value="draft">Draft</option>
+              <option value="sent">Sent</option>
+              <option value="accepted">Accepted</option>
+              <option value="declined">Declined</option>
+            </select>
+          </label>
+          <button id="btn-copy" class="btn btn-ghost" type="button">Copy client link</button>
+          <button id="btn-print" class="btn btn-ghost" type="button">Print / PDF</button>
+          <button id="btn-delete" class="btn btn-danger" type="button">Delete</button>
+        </div>
+      </div>
+      <p id="toast" class="toast no-print" role="status" aria-live="polite"></p>
+
+      <form id="editor" class="editor no-print">
+        <div class="grid2">
+          <label>Quote title<input id="f-title" required maxlength="200"></label>
+          <label>Your business<input id="f-businessName" maxlength="200"></label>
+          <label>Client name<input id="f-clientName" required maxlength="200"></label>
+          <label>Client company<input id="f-clientCompany" maxlength="200"></label>
+          <label>Client email<input id="f-clientEmail" type="email" maxlength="200"></label>
+          <label>Valid until<input id="f-validUntil" type="date"></label>
+          <label>Currency
+            <select id="f-currency">
+              <option>INR</option><option>USD</option><option>EUR</option>
+              <option>GBP</option><option>SGD</option><option>AED</option>
+            </select>
+          </label>
+          <label>Tax %<input id="f-taxRate" type="number" min="0" max="100" step="0.01"></label>
+        </div>
+
+        <h3>Line items</h3>
+        <table class="items-edit">
+          <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Amount</th><th></th></tr></thead>
+          <tbody id="items-body"></tbody>
+        </table>
+        <button id="btn-add-item" class="btn btn-ghost" type="button">+ Add item</button>
+
+        <div class="grid2">
+          <label>Discount (flat)<input id="f-discount" type="number" min="0" step="0.01"></label>
+          <div class="totals-box" id="editor-totals"></div>
+        </div>
+        <label>Terms<textarea id="f-terms" rows="3" maxlength="2000"></textarea></label>
+        <label>Notes<textarea id="f-notes" rows="2" maxlength="2000"></textarea></label>
+        <div class="save-row">
+          <button class="btn btn-primary" type="submit" id="btn-save">Save changes</button>
+          <span id="source-note" class="muted"></span>
+        </div>
+      </form>
+
+      <article id="client-view" class="client-view" hidden></article>
+    </div>
+  </section>
+</main>
+
+<dialog id="connect-dialog">
+  <h2>Connect Claude to QuoteDesk</h2>
+  <h3>Option A — Remote MCP (no install)</h3>
+  <p>Add this URL as a custom connector / MCP server in Claude:</p>
+  <p><code id="mcp-url"></code> <button id="btn-copy-mcp" class="btn btn-ghost" type="button">Copy</button></p>
+  <h3>Option B — Claude Desktop (local stdio)</h3>
+  <p>Clone the repo, then add this to <code>claude_desktop_config.json</code> and restart Claude Desktop:</p>
+  <pre id="desktop-config"></pre>
+  <p>Then ask Claude: <em>“Create a quote for Bloom Cafe — logo suite ₹28,000 and menu design ₹22,000, 18% GST, 40% advance.”</em>
+  Claude calls <code>create_quote</code> and replies with the client link. Tools: <code>create_quote</code>, <code>list_quotes</code>, <code>get_quote</code>, <code>update_quote_status</code>.</p>
+  <form method="dialog"><button class="btn btn-primary">Done</button></form>
+</dialog>
+
+<footer class="no-print">
+  <p>QuoteDesk — a business app with an MCP server. Claude does the thinking; this app stores, edits and shares the quote.</p>
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>
