@@ -6,6 +6,7 @@ const path = require('node:path');
 const store = require('../lib/store');
 const mcp = require('../lib/mcp');
 const server = require('../server');
+const security = require('../lib/security');
 
 let base;
 before(async () => {
@@ -114,4 +115,132 @@ test('mcp handler rejects unknown tools and methods', () => {
   assert.equal(bad.result.isError, true);
   const badMethod = mcp.handleRpc({ jsonrpc: '2.0', id: 10, method: 'nope/nope' }, base);
   assert.equal(badMethod.error.code, -32601);
+});
+
+/* ---------------- production hardening: auth, rate limit, headers ---------------- */
+
+test('new quote ids are unguessable (96-bit random suffix)', () => {
+  const ok = store.createQuote({
+    title: 'Secret quote', clientName: 'Client',
+    items: [{ description: 'Work', qty: 1, unitPrice: 1 }],
+  }, 'app');
+  assert.match(ok.quote.id, /^q-secret-quote-[0-9a-f]{24}$/);
+});
+
+test('auth: token set -> 401 without/with wrong token, pass with Bearer, share GET stays public', async () => {
+  process.env.QUOTEDESK_API_TOKEN = 'test-token-123';
+  security.resetRateLimits();
+  try {
+    const rpc = (method, params, headers) => fetch(base + '/api/mcp', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    const auth = { Authorization: 'Bearer test-token-123' };
+    const wrong = { Authorization: 'Bearer nope' };
+    const payload = JSON.stringify({ title: 'Auth quote', clientName: 'C', items: [{ description: 'A', qty: 1, unitPrice: 10 }] });
+
+    // Protected REST: list, create, patch, delete.
+    let res = await fetch(base + '/api/quotes');
+    assert.equal(res.status, 401);
+    assert.match(res.headers.get('www-authenticate') || '', /Bearer/);
+    res = await fetch(base + '/api/quotes', { headers: wrong });
+    assert.equal(res.status, 401);
+    res = await fetch(base + '/api/quotes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload });
+    assert.equal(res.status, 401);
+    res = await fetch(base + '/api/quotes/q-website-redesign', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"status":"sent"}' });
+    assert.equal(res.status, 401);
+    res = await fetch(base + '/api/quotes/q-website-redesign', { method: 'DELETE' });
+    assert.equal(res.status, 401);
+
+    // Protected MCP tools/call (write and list); discovery stays public.
+    res = await rpc('tools/call', { name: 'create_quote', arguments: { title: 'X', clientName: 'C', items: [{ description: 'A', qty: 1, unitPrice: 1 }] } });
+    assert.equal(res.status, 401);
+    res = await rpc('tools/call', { name: 'list_quotes', arguments: {} });
+    assert.equal(res.status, 401);
+    res = await rpc('initialize', { protocolVersion: '2024-11-05' });
+    assert.equal(res.status, 200);
+    res = await rpc('tools/list', {});
+    assert.equal(res.status, 200);
+
+    // Public: single-quote share GET and health need no token.
+    res = await fetch(base + '/api/quotes/q-website-redesign');
+    assert.equal(res.status, 200);
+    res = await fetch(base + '/api/health');
+    assert.equal(res.status, 200);
+
+    // Authorized pass: list, create, patch, MCP create, delete.
+    res = await fetch(base + '/api/quotes', { headers: auth });
+    assert.equal(res.status, 200);
+    res = await fetch(base + '/api/quotes', { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: payload });
+    assert.equal(res.status, 201);
+    const { quote } = await res.json();
+    res = await fetch(base + '/api/quotes/' + quote.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...auth }, body: '{"status":"sent"}' });
+    assert.equal(res.status, 200);
+    res = await rpc('tools/call', { name: 'list_quotes', arguments: {} }, auth);
+    assert.equal(res.status, 200);
+    res = await fetch(base + '/api/quotes/' + quote.id, { method: 'DELETE', headers: auth });
+    assert.equal(res.status, 200);
+  } finally {
+    delete process.env.QUOTEDESK_API_TOKEN;
+    security.resetRateLimits();
+  }
+});
+
+test('auth: production without token -> 503 on protected routes, public routes still work', async () => {
+  delete process.env.QUOTEDESK_API_TOKEN;
+  process.env.NODE_ENV = 'production';
+  security.resetRateLimits();
+  try {
+    let res = await fetch(base + '/api/quotes');
+    assert.equal(res.status, 503);
+    res = await fetch(base + '/api/mcp', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_quotes', arguments: {} } }),
+    });
+    assert.equal(res.status, 503);
+    res = await fetch(base + '/api/quotes/q-website-redesign');
+    assert.equal(res.status, 200);
+    res = await fetch(base + '/api/health');
+    assert.equal(res.status, 200);
+  } finally {
+    delete process.env.NODE_ENV;
+    security.resetRateLimits();
+  }
+});
+
+test('rate limiting: per-IP fixed window returns 429 + Retry-After, health exempt', async () => {
+  process.env.QUOTEDESK_RATE_LIMIT_MAX = '3';
+  process.env.QUOTEDESK_RATE_LIMIT_WINDOW_MS = '60000';
+  security.resetRateLimits();
+  try {
+    for (let i = 0; i < 3; i++) {
+      const res = await fetch(base + '/api/quotes/q-website-redesign');
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('x-ratelimit-limit'), '3');
+    }
+    const res = await fetch(base + '/api/quotes/q-website-redesign');
+    assert.equal(res.status, 429);
+    assert.ok(Number(res.headers.get('retry-after')) >= 1);
+    const health = await fetch(base + '/api/health');
+    assert.equal(health.status, 200);
+  } finally {
+    delete process.env.QUOTEDESK_RATE_LIMIT_MAX;
+    delete process.env.QUOTEDESK_RATE_LIMIT_WINDOW_MS;
+    security.resetRateLimits();
+  }
+});
+
+test('security + cache headers on static and API responses', async () => {
+  let res = await fetch(base + '/');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-security-policy') || '', /default-src 'self'/);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(res.headers.get('cache-control') || '', /no-cache/);
+  res = await fetch(base + '/app.js');
+  assert.match(res.headers.get('cache-control') || '', /max-age=3600/);
+  res = await fetch(base + '/api/health');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(res.headers.get('cache-control') || '', /no-store/);
+  assert.equal(res.headers.get('access-control-allow-origin'), null);
 });

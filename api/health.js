@@ -1,2 +1,2 @@
-const { send } = require('../lib/http');
-module.exports = (req, res) => send(res, 200, { ok: true, app: 'quotedesk', aiInsideApp: false });
+const { handleHealth } = require('../lib/http');
+module.exports = (req, res) => handleHealth(req, res);
