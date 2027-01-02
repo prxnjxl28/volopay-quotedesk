@@ -1,12 +1,25 @@
 'use strict';
-/** Local dev server: static app + REST API + remote MCP, zero dependencies. */
+/** Local/self-hosted server: static app + REST API + remote MCP, zero dependencies. */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { handleQuotes, handleQuote, handleMcp, send } = require('./lib/http');
+const { handleQuotes, handleQuote, handleMcp, handleHealth, send } = require('./lib/http');
+const security = require('./lib/security');
 
 const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const PUBLIC = path.join(__dirname, 'public');
+
+function serveStatic(req, res, full) {
+  const ext = path.extname(full);
+  security.applySecurityHeaders(req, res, { api: false });
+  res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
+  // Assets are not fingerprinted, so cache briefly and revalidate;
+  // HTML always revalidates so deploys take effect immediately.
+  res.setHeader('Cache-Control', ext === '.html'
+    ? 'no-cache'
+    : 'public, max-age=3600, stale-while-revalidate=86400');
+  res.end(fs.readFileSync(full));
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -15,23 +28,31 @@ const server = http.createServer(async (req, res) => {
     const m = url.pathname.match(/^\/api\/quotes\/([^/]+)$/);
     if (m) return await handleQuote(req, res, decodeURIComponent(m[1]));
     if (url.pathname === '/api/mcp') return await handleMcp(req, res);
-    if (url.pathname === '/api/health') return send(res, 200, { ok: true, app: 'quotedesk', aiInsideApp: false });
-    if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
+    if (url.pathname === '/api/health') return handleHealth(req, res);
+    if (url.pathname.startsWith('/api/')) return send(req, res, 404, { error: 'not found' });
 
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
     const full = path.join(PUBLIC, path.normalize(file));
-    if (!full.startsWith(PUBLIC) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
+    const insidePublic = full === PUBLIC || full.startsWith(PUBLIC + path.sep);
+    if (!insidePublic || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
       // SPA fallback (share links like /?quote=...&view=client)
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      return res.end(fs.readFileSync(path.join(PUBLIC, 'index.html')));
+      return serveStatic(req, res, path.join(PUBLIC, 'index.html'));
     }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
-    res.end(fs.readFileSync(full));
+    return serveStatic(req, res, full);
   } catch (err) {
-    send(res, 500, { error: String(err.message || err) });
+    send(req, res, 500, { error: String(err.message || err) });
   }
 });
 
 const port = process.env.PORT || 3000;
-if (require.main === module) server.listen(port, () => console.log('QuoteDesk on http://localhost:' + port));
+if (require.main === module) {
+  server.listen(port, () => {
+    console.log('QuoteDesk on http://localhost:' + port);
+    if (!security.configuredToken()) {
+      console.warn(process.env.NODE_ENV === 'production'
+        ? '[quotedesk] WARNING: QUOTEDESK_API_TOKEN is unset in production — protected routes will return 503.'
+        : '[quotedesk] WARNING: QUOTEDESK_API_TOKEN is unset — protected routes are OPEN (development only).');
+    }
+  });
+}
 module.exports = server;

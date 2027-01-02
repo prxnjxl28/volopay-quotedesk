@@ -115,7 +115,10 @@
 <dialog id="connect-dialog">
   <h2>Connect Claude to QuoteDesk</h2>
   <h3>Option A — Remote MCP (no install)</h3>
-  <p>Add this URL as a custom connector / MCP server in Claude:</p>
+  <p>Add this URL as a custom connector / MCP server in Claude. If the server
+  has <code>QUOTEDESK_API_TOKEN</code> set (always in production), configure the
+  connector with header <code>Authorization: Bearer &lt;your token&gt;</code> —
+  tool calls without it are rejected.</p>
   <p><code id="mcp-url"></code> <button id="btn-copy-mcp" class="btn btn-ghost" type="button">Copy</button></p>
   <h3>Option B — Claude Desktop (local stdio)</h3>
   <p>Clone the repo, then add this to <code>claude_desktop_config.json</code> and restart Claude Desktop:</p>

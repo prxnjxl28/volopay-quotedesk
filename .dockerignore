@@ -1,0 +1,9 @@
+.git
+.github
+.vercel
+node_modules
+docs
+test
+*.md
+.env*
+!.env.example

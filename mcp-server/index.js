@@ -5,8 +5,10 @@
  * Zero dependencies. It talks to the QuoteDesk REST API, so quotes Claude
  * creates land in the same app the owner edits in the browser.
  *
- * Env: QUOTEDESK_API_URL  (default http://localhost:3000)
+ * Env: QUOTEDESK_API_URL    (default http://localhost:3000)
  *      e.g. QUOTEDESK_API_URL=https://your-deployment.vercel.app
+ *      QUOTEDESK_API_TOKEN  owner token; sent as Authorization: Bearer.
+ *      Required when the server has a token set (always in production).
  */
 const readline = require('readline');
 
@@ -71,7 +73,11 @@ const TOOLS = [
 ];
 
 async function api(path, options) {
-  const res = await fetch(API + path, { headers: { 'Content-Type': 'application/json' }, ...options });
+  const headers = { 'Content-Type': 'application/json' };
+  if (process.env.QUOTEDESK_API_TOKEN) {
+    headers.Authorization = 'Bearer ' + process.env.QUOTEDESK_API_TOKEN;
+  }
+  const res = await fetch(API + path, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ('QuoteDesk API error ' + res.status));
   return data;
