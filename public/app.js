@@ -15,14 +15,44 @@ function esc(s) {
 }
 function toast(msg) { $('toast').textContent = msg; setTimeout(() => { $('toast').textContent = ''; }, 3500); }
 
-async function api(path, options) {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options });
+// Owner token (QUOTEDESK_API_TOKEN on the server). Kept in sessionStorage
+// only — cleared when the tab closes, never sent anywhere but this origin.
+// Client share links do not need it: single-quote GET is public.
+function storedToken() {
+  try { return sessionStorage.getItem('quotedesk-token') || ''; } catch { return ''; }
+}
+
+async function api(path, options, retried) {
+  const headers = { 'Content-Type': 'application/json', ...((options && options.headers) || {}) };
+  const token = storedToken();
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await fetch(path, { ...options, headers });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !retried) {
+    const entered = window.prompt('This QuoteDesk is protected. Enter the owner token (QUOTEDESK_API_TOKEN):');
+    if (entered) {
+      try { sessionStorage.setItem('quotedesk-token', entered.trim()); } catch { /* storage unavailable */ }
+      return api(path, options, true);
+    }
+  }
   if (!res.ok) throw new Error(data.error || 'Request failed (' + res.status + ')');
   return data;
 }
 
 async function loadQuotes(selectId) {
+  // Client share link: load just that quote via the public GET, no token,
+  // and hide owner-only chrome.
+  if (clientMode && params.get('quote')) {
+    const data = await api('/api/quotes/' + encodeURIComponent(params.get('quote')));
+    quotes = [data.quote];
+    document.querySelector('.sidebar').hidden = true;
+    $('btn-new').hidden = true;
+    $('btn-connect').hidden = true;
+    $('tab-edit').hidden = true;
+    $('btn-delete').hidden = true;
+    selectQuote(data.quote.id, false);
+    return;
+  }
   const status = $('filter-status').value;
   const data = await api('/api/quotes' + (status ? '?status=' + status : ''));
   quotes = data.quotes;
@@ -226,7 +256,7 @@ $('btn-connect').addEventListener('click', () => {
       quotedesk: {
         command: 'node',
         args: ['/absolute/path/to/volopay-quotedesk/mcp-server/index.js'],
-        env: { QUOTEDESK_API_URL: location.origin },
+        env: { QUOTEDESK_API_URL: location.origin, QUOTEDESK_API_TOKEN: '<your QUOTEDESK_API_TOKEN>' },
       },
     },
   }, null, 2);

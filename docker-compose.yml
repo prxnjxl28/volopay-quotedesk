@@ -1,0 +1,29 @@
+services:
+  quotedesk:
+    build: .
+    image: quotedesk:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # Required: without it, protected routes return 503 in production.
+      # Generate one with: openssl rand -hex 32
+      QUOTEDESK_API_TOKEN: "${QUOTEDESK_API_TOKEN:?set QUOTEDESK_API_TOKEN in your shell or .env}"
+      # QUOTEDESK_RATE_LIMIT_MAX: "120"
+      # QUOTEDESK_RATE_LIMIT_WINDOW_MS: "60000"
+      # QUOTEDESK_CORS_ORIGIN: "https://example.com"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
