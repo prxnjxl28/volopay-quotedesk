@@ -26,21 +26,31 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/api/quotes') return await handleQuotes(req, res);
     const m = url.pathname.match(/^\/api\/quotes\/([^/]+)$/);
-    if (m) return await handleQuote(req, res, decodeURIComponent(m[1]));
+    if (m) {
+      let id;
+      try { id = decodeURIComponent(m[1]); } catch { return send(req, res, 400, { error: 'bad request' }); }
+      return await handleQuote(req, res, id);
+    }
     if (url.pathname === '/api/mcp') return await handleMcp(req, res);
     if (url.pathname === '/api/health') return handleHealth(req, res);
     if (url.pathname.startsWith('/api/')) return send(req, res, 404, { error: 'not found' });
 
+    // Only '/' (share links are /?quote=...&view=client) and real files in
+    // public/ are served. Everything else — /.env, /.git/config, /admin —
+    // is a plain 404 instead of a misleading 200 with the app shell.
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
     const full = path.join(PUBLIC, path.normalize(file));
     const insidePublic = full === PUBLIC || full.startsWith(PUBLIC + path.sep);
     if (!insidePublic || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
-      // SPA fallback (share links like /?quote=...&view=client)
-      return serveStatic(req, res, path.join(PUBLIC, 'index.html'));
+      security.applySecurityHeaders(req, res, { api: false });
+      res.statusCode = 404;
+      res.setHeader('Content-Type', 'text/plain');
+      return res.end('not found');
     }
     return serveStatic(req, res, full);
   } catch (err) {
-    send(req, res, 500, { error: String(err.message || err) });
+    console.error(err);
+    send(req, res, 500, { error: 'internal error' });
   }
 });
 

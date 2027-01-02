@@ -157,3 +157,22 @@ exposed server without a trusted proxy could be spoofed around this.
 - **Share links are bearer capabilities** — no expiry or revocation short
   of deleting the quote.
 - Rate limiting and auth counters are per-instance (see above).
+
+## 2027-01-02 defensive check (branch `security-18-2027-01-02`, not deployed)
+
+Additional hardening on top of the above: auth fails closed whenever
+`VERCEL` is set (not only `NODE_ENV=production`); `x-forwarded-for` is only
+trusted on Vercel or with `QUOTEDESK_TRUST_PROXY=1` (rotating it previously
+bypassed the rate limiter on directly exposed servers) and the limiter's
+bucket map is hard-capped; the public share-link GET no longer returns
+`clientEmail`; numeric fields are type-checked and bounded (qty ≤ 1e6,
+unitPrice ≤ 1e12, discount ≤ 1e15 — unbounded values produced
+Infinity/NaN totals), string fields reject objects/arrays, `clientEmail` /
+`validUntil` formats are validated, and >50 items is an error instead of
+silent truncation; JSON-RPC batches are capped at 20 and malformed
+(non-string) methods return `-32600` instead of crashing; MCP tool results
+are framed as untrusted stored data so quote text cannot act as prompt
+injection against the connected LLM; non-JSON content types get `415`;
+unknown paths (including `/.env`, `/.git/config`) return 404 from the
+self-hosted server instead of the app shell; 500s no longer leak error
+messages. Regression tests: `test/security18.test.js`.
